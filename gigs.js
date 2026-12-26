@@ -319,12 +319,31 @@
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 40"><path d="M16 1C8 1 2 7 2 15c0 10 14 24 14 24s14-14 14-24C30 7 24 1 16 1z" fill="' + c + '" stroke="#fff" stroke-width="2"/><path d="M8 20 L13 14 L17 17 L24 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     return window.L.icon({ iconUrl: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg), iconSize: [30, 38], iconAnchor: [15, 38], popupAnchor: [0, -34] });
   }
+  /* TRAILSHRINKS HIKES AS EVENTS (hikes-1a, 26 Dec 2026). Mark: "make sure its gigapoo and trailshrinks and meetup" / "i never have a limit".
+     Every coming hike from trailshrinks.com, one copy of the data; people sign up there. Shown on gigapoo.com only. */
+  var hikeP = null;
+  function hikes() {
+    if (SITE !== "gigapoo") return Promise.resolve([]);
+    if (!hikeP) hikeP = get("https://trailshrinks.com/api/hikes").then(function (d) { return (d && d.hikes) || []; }).catch(function () { return []; });
+    return hikeP;
+  }
+  function hikeWhen(h, o) { o.timeZone = h.time_zone || "America/New_York"; try { return new Date(h.starts).toLocaleString("en-US", o); } catch (e) { return ""; } }
+  function hikeDir(h) { return "https://www.google.com/maps/dir/?api=1&destination=" + (h.lat != null && h.lon != null ? h.lat + "," + h.lon : encodeURIComponent(h.place + ", " + h.city)); }
+  function hikeLink(h) { return /^https:\/\/trailshrinks\.com\/hike\/[\w-]+$/.test(h.link || "") ? h.link : "https://trailshrinks.com/"; }
+  function hikeCard(h) {
+    return '<div class="card"><div style="display:flex;gap:10px;align-items:flex-start">'
+      + '<div style="flex:0 0 auto;text-align:center;background:#e5efe5;border:1px solid #2f6b54;border-radius:10px;padding:6px 8px;min-width:62px"><b style="display:block;font-size:13px">' + esc(hikeWhen(h, { weekday: "short", month: "short", day: "numeric" })) + '</b><small>' + esc(hikeWhen(h, { hour: "numeric", minute: "2-digit" })) + '</small></div>'
+      + '<div style="flex:1 1 auto"><b>' + esc(h.title) + '</b> <span class="pill">hike</span>'
+      + '<div class="meta"><span>' + esc(h.place) + ', ' + esc(h.city) + '</span><span>' + esc(h.going) + ' going' + (h.limit ? ' · limit ' + esc(h.limit) : ' · everyone is welcome') + '</span></div>'
+      + '<div class="meta" style="margin-top:4px"><a href="' + esc(hikeLink(h)) + '" target="_blank" rel="noopener"><b>Sign up on TrailShrinks</b></a> · <a href="' + esc(hikeDir(h)) + '" target="_blank" rel="noopener">Directions</a></div>'
+      + '</div></div></div>';
+  }
   function drawMap(holder, what, onPick) {
     holder.innerHTML = '<div class="empty">Loading the map…</div>';
-    Promise.all([leaflet(), get(API + "/?pins=" + what + "&site=" + encodeURIComponent(SITE)), what === "events" ? meetings() : Promise.resolve([])]).then(function (r) {
-      var L = r[0], pins = (r[1] && r[1].pins) || [], mt = (r[2] || []).filter(function (m) { return m.lat && m.lon; });
+    Promise.all([leaflet(), get(API + "/?pins=" + what + "&site=" + encodeURIComponent(SITE)), what === "events" ? meetings() : Promise.resolve([]), what === "events" ? hikes() : Promise.resolve([])]).then(function (r) {
+      var L = r[0], pins = (r[1] && r[1].pins) || [], mt = (r[2] || []).filter(function (m) { return m.lat && m.lon; }), hk = (r[3] || []).filter(function (h) { return h.lat != null && h.lon != null; });
       holder.innerHTML = '<div class="gpmap" style="height:360px;border-radius:12px;overflow:hidden;border:1px solid var(--gp-line)"></div>'
-        + '<p class="hint" style="margin-top:6px">' + (what === "sellers" ? "Gig workers nearby, to about a kilometre — never the exact point. " + pins.length + ' on the map.' : "Events with a place: " + pins.length + " · stockholder meetings in person: " + mt.length + " (pin colour = grade).") + ' <a href="#" data-locate="1">Centre on me</a></p>';
+        + '<p class="hint" style="margin-top:6px">' + (what === "sellers" ? "Gig workers nearby, to about a kilometre — never the exact point. " + pins.length + ' on the map.' : "Events with a place: " + pins.length + (hk.length ? " · TrailShrinks hikes: " + hk.length : "") + " · stockholder meetings in person: " + mt.length + " (pin colour = grade).") + ' <a href="#" data-locate="1">Centre on me</a></p>';
       var map = L.map(holder.querySelector(".gpmap"), { scrollWheelZoom: false });
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(map);
       var ic = icon(what === "sellers" ? "seller" : "event"), group = [];
@@ -334,6 +353,10 @@
           ? '<b>' + esc(p.name) + '</b>' + (p.credential ? ' · ' + esc(p.credential) : '') + '<br>' + esc(p.city) + ', ' + esc(p.country) + (p.nomad ? ' · on the move' : '') + '<br>' + (p.latest ? '<i>' + esc(p.latest) + '</i><br>' : '') + p.offers + ' offer' + (p.offers === 1 ? '' : 's') + ' · <a href="#" data-seller="' + p.id + '">see them</a>'
           : (p.picture ? '<img src="' + esc(p.picture) + '" style="width:100%;max-height:90px;object-fit:cover;border-radius:6px"><br>' : '') + '<b>' + esc(p.title) + '</b>' + (p.kind ? ' · ' + esc(p.kind) : '') + '<br>' + when(p.starts) + '<br>' + esc(p.venue || p.where) + '<br>' + esc(p.price) + ' a seat · ' + p.going + ' going' + (p.host ? ' · ' + esc(p.host) : '') + '<br><a href="#" data-event="' + p.id + '">see it — ask to come</a>';
         m.bindPopup(html);
+      });
+      hk.forEach(function (h) {
+        var m = L.marker([h.lat, h.lon], { icon: ic }).addTo(map); group.push(m);
+        m.bindPopup('<b>' + esc(h.title) + '</b> · hike<br>' + esc(hikeWhen(h, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + '<br>' + esc(h.place) + ', ' + esc(h.city) + '<br><a href="' + esc(hikeLink(h)) + '" target="_blank" rel="noopener">Sign up on TrailShrinks</a>');
       });
       mt.forEach(function (x) {
         var m = L.marker([x.lat, x.lon], { icon: meetIcon(x.grade) }).addTo(map); group.push(m);
@@ -401,8 +424,14 @@
         + '<div class="meta" style="margin-top:8px"><a href="#" id="gp-evmap" class="pill">Map of events</a><span id="gp-near" class="hint"></span></div></form><div id="gp-evmaph"></div>';
       pane.innerHTML = top + (list.length ? '<div class="list">' + list.map(function (ev) { return eventCard(ev, false); }).join("") + '</div>'
         : (search || kind ? '<div class="empty"><b>Nothing matches.</b></div>' : ''))
+        + '<div id="gp-hikes"></div>'
         + '<div id="gp-meets"><div class="empty">Loading the stockholder meetings…</div></div>'
         + (list.length ? '' : '<p class="hint" style="padding:6px 12px">Any verified seller can hold an event here too — a meetup, a class, a walk, a dinner. <a href="#" data-go="sell">Sell here</a> to be verified, then hold one from your desk.</p>');
+      hikes().then(function (hs) {
+        var box = pane.querySelector("#gp-hikes"); if (!box) return;
+        var s = (search || "").toLowerCase(), show = (kind ? [] : hs).filter(function (h) { return !s || ("hike walk trailshrinks " + h.title + " " + h.place + " " + h.city).toLowerCase().indexOf(s) >= 0; });
+        if (show.length) box.innerHTML = '<h3 style="margin:14px 12px 4px;font-size:18px">Hikes with TrailShrinks (' + show.length + ')</h3><p class="hint" style="padding:0 12px 6px">Talk while you walk. Listed from <a href="https://trailshrinks.com/" target="_blank" rel="noopener">TrailShrinks</a>; sign up there. A $5 donation is asked, and nobody is turned away.</p><div class="list">' + show.map(hikeCard).join("") + '</div>';
+      });
       /* the stockholder meetings, in person, soonest first; the search box filters them too */
       meetings().then(function (ms) {
         var box = pane.querySelector("#gp-meets"); if (!box) return;
